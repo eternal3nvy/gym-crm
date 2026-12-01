@@ -16,6 +16,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -33,7 +34,7 @@ class TraineeServiceImplTest {
     @BeforeEach
     void setUp() {
         service = new TraineeServiceImpl(
-                traineeDao, new ProfileCredentialGenerator(traineeDao, trainerDao));
+                traineeDao, trainerDao, new ProfileCredentialGenerator(traineeDao, trainerDao));
     }
 
     @Test
@@ -53,6 +54,7 @@ class TraineeServiceImplTest {
 
         assertEquals("John.Smith", created.getUsername());
         assertEquals(10, created.getPassword().length());
+        assertTrue(created.isActive());
         verify(traineeDao).save(created);
     }
 
@@ -72,44 +74,39 @@ class TraineeServiceImplTest {
     }
 
     @Test
-    void updatePreservesCredentialsAndRequiresExistingProfile() {
+    void updateProfilePreservesCredentials() {
         final var existing = new Trainee();
         existing.setId(7L);
         existing.setUsername("John.Smith");
         existing.setPassword("existing12");
-        when(traineeDao.findById(7L)).thenReturn(Optional.of(existing));
+        when(traineeDao.findByUsername("John.Smith")).thenReturn(Optional.of(existing));
         when(traineeDao.save(any(Trainee.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        final var update = new Trainee();
-        update.setId(7L);
-        update.setFirstName("John");
-        update.setLastName("Smith");
-        final var saved = service.update(update);
+        final var changes = new Trainee();
+        changes.setFirstName("John");
+        changes.setLastName("Smith");
+        final var saved = service.updateProfile("John.Smith", "oldPassword", changes);
 
         assertEquals("John.Smith", saved.getUsername());
         assertEquals("existing12", saved.getPassword());
     }
 
     @Test
-    void updateRejectsUnknownProfile() {
-        final var update = new Trainee();
-        update.setId(99L);
-        update.setFirstName("John");
-        update.setLastName("Smith");
-        when(traineeDao.findById(99L)).thenReturn(Optional.empty());
-
-        assertThrows(EntityNotFoundException.class, () -> service.update(update));
+    void reportsMissingProfile() {
+        when(traineeDao.findByUsername("missing")).thenReturn(Optional.empty());
+        assertThrows(EntityNotFoundException.class, () -> service.getProfile("missing", "any-password"));
     }
 
     @Test
-    void deleteFindByIdAndFindAllDelegateToDao() {
-        when(traineeDao.deleteById(4L)).thenReturn(true);
-        when(traineeDao.findById(4L)).thenReturn(Optional.empty());
-        when(traineeDao.findAll()).thenReturn(List.of());
+    void deleteProfileAuthenticatesBeforeDeleting() {
+        final var existing = new Trainee();
+        existing.setUsername("John.Smith");
+        existing.setPassword("password");
+        when(traineeDao.findByUsername("John.Smith")).thenReturn(Optional.of(existing));
+        when(traineeDao.deleteByUsername("John.Smith")).thenReturn(true);
 
-        assertEquals(true, service.delete(4L));
-        assertEquals(Optional.empty(), service.findById(4L));
-        assertEquals(List.of(), service.findAll());
+        assertEquals(true, service.deleteProfile("John.Smith", "password"));
+        verify(traineeDao).deleteByUsername("John.Smith");
     }
 
     @Test
@@ -120,9 +117,10 @@ class TraineeServiceImplTest {
         assertThrows(IllegalArgumentException.class, () -> service.create(blank));
         verify(traineeDao, never()).save(any());
 
-        final var missingId = new Trainee();
-        missingId.setFirstName("John");
-        missingId.setLastName("Smith");
-        assertThrows(IllegalArgumentException.class, () -> service.update(missingId));
+        final var invalidUpdate = new Trainee();
+        invalidUpdate.setFirstName(" ");
+        invalidUpdate.setLastName("Smith");
+        assertThrows(IllegalArgumentException.class,
+                () -> service.updateProfile("John.Smith", "password", invalidUpdate));
     }
 }

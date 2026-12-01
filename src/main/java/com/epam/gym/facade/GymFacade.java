@@ -8,12 +8,12 @@ import com.epam.gym.service.TrainerService;
 import com.epam.gym.service.TrainingService;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDate;
 import java.util.List;
-import java.util.Optional;
+import java.util.Set;
 
 @Component
 public class GymFacade {
-
     private final TraineeService traineeService;
     private final TrainerService trainerService;
     private final TrainingService trainingService;
@@ -30,47 +30,72 @@ public class GymFacade {
         return traineeService.create(trainee);
     }
 
-    public Trainee updateTrainee(final Trainee trainee) {
-        return traineeService.update(trainee);
-    }
-
-    public void deleteTrainee(final Long id) {
-        traineeService.delete(id);
-    }
-
-    public Optional<Trainee> getTrainee(final Long id) {
-        return traineeService.findById(id);
-    }
-
-    public List<Trainee> getAllTrainees() {
-        return traineeService.findAll();
-    }
-
     public Trainer createTrainer(final Trainer trainer) {
         return trainerService.create(trainer);
     }
 
-    public Trainer updateTrainer(final Trainer trainer) {
-        return trainerService.update(trainer);
+    public Trainee getTrainee(final String username, final String password) {
+        return traineeService.getProfile(username, password);
     }
 
-    public Optional<Trainer> getTrainer(final Long id) {
-        return trainerService.findById(id);
+    public Trainer getTrainer(final String username, final String password) {
+        return trainerService.getProfile(username, password);
     }
 
-    public List<Trainer> getAllTrainers() {
-        return trainerService.findAll();
+    public void changeTraineePassword(final String username, final String password,
+                                      final String newPassword) {
+        traineeService.changePassword(username, password, newPassword);
     }
 
-    public Training createTraining(final Training training) {
-        return trainingService.create(training);
+    public void changeTrainerPassword(final String username, final String password,
+                                     final String newPassword) {
+        trainerService.changePassword(username, password, newPassword);
     }
 
-    public Optional<Training> getTraining(final Long id) {
-        return trainingService.findById(id);
+    public Trainee updateTrainee(final String username, final String password,
+                                 final Trainee changes) {
+        return traineeService.updateProfile(username, password, changes);
     }
 
-    public List<Training> getAllTrainings() {
-        return trainingService.findAll();
+    public Trainer updateTrainer(final String username, final String password,
+                                 final Trainer changes) {
+        return trainerService.updateProfile(username, password, changes);
+    }
+
+    public boolean toggleTraineeActivation(final String username, final String password) {
+        return traineeService.toggleActivation(username, password);
+    }
+
+    public boolean toggleTrainerActivation(final String username, final String password) {
+        return trainerService.toggleActivation(username, password);
+    }
+
+    public boolean deleteTrainee(final String username, final String password) {
+        return traineeService.deleteProfile(username, password);
+    }
+
+    public List<Training> getTraineeTrainings(final String username, final String password,
+                                               final LocalDate fromDate, final LocalDate toDate,
+                                               final String trainerName, final String trainingType) {
+        return traineeService.getTrainings(username, password, fromDate, toDate, trainerName, trainingType);
+    }
+
+    public List<Training> getTrainerTrainings(final String username, final String password,
+                                               final LocalDate fromDate, final LocalDate toDate,
+                                               final String traineeName) {
+        return trainerService.getTrainings(username, password, fromDate, toDate, traineeName);
+    }
+
+    public Training addTraining(final String username, final String password, final Training training) {
+        return trainingService.addTraining(username, password, training);
+    }
+
+    public List<Trainer> getUnassignedTrainers(final String traineeUsername, final String password) {
+        return traineeService.getUnassignedTrainers(traineeUsername, password);
+    }
+
+    public Trainee updateTraineeTrainers(final String username, final String password,
+                                         final Set<String> trainerUsernames) {
+        return traineeService.updateTrainers(username, password, trainerUsernames);
     }
 }
