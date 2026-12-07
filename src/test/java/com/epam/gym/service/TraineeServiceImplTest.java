@@ -2,25 +2,33 @@ package com.epam.gym.service;
 
 import com.epam.gym.dao.TraineeDao;
 import com.epam.gym.dao.TrainerDao;
+import com.epam.gym.dto.TraineeDto;
+import com.epam.gym.dto.TrainerDto;
+import com.epam.gym.dto.TrainingDto;
 import com.epam.gym.exception.EntityNotFoundException;
+import com.epam.gym.mapper.TraineeMapper;
+import com.epam.gym.mapper.TrainerMapper;
+import com.epam.gym.mapper.TrainingMapper;
 import com.epam.gym.model.Trainee;
+import com.epam.gym.model.Trainer;
+import com.epam.gym.model.Training;
+import com.epam.gym.model.User;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.mockito.Mockito.never;
 
 @ExtendWith(MockitoExtension.class)
 class TraineeServiceImplTest {
@@ -28,99 +36,150 @@ class TraineeServiceImplTest {
     private TraineeDao traineeDao;
     @Mock
     private TrainerDao trainerDao;
+    @Mock
+    private TraineeMapper traineeMapper;
+    @Mock
+    private TrainerMapper trainerMapper;
+    @Mock
+    private TrainingMapper trainingMapper;
 
     private TraineeServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        service = new TraineeServiceImpl(
-                traineeDao, trainerDao, new ProfileCredentialGenerator(traineeDao, trainerDao));
+        service = new TraineeServiceImpl(traineeDao, trainerDao,
+                new ProfileCredentialGenerator(traineeDao, trainerDao),
+                traineeMapper, trainerMapper, trainingMapper);
     }
 
     @Test
-    void createGeneratesUsernameAndPassword() {
-        final var trainee = new Trainee();
-        trainee.setFirstName("John");
-        trainee.setLastName("Smith");
+    void createGeneratesUsernameAndPasswordAndReturnsRegistrationDto() {
         when(traineeDao.findUsernamesStartingWith("John.Smith")).thenReturn(Set.of());
         when(trainerDao.findUsernamesStartingWith("John.Smith")).thenReturn(Set.of());
-        when(traineeDao.save(any(Trainee.class))).thenAnswer(invocation -> {
-            final var saved = invocation.<Trainee>getArgument(0);
-            saved.setId(1L);
-            return saved;
-        });
+        when(traineeDao.save(any(Trainee.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        final var created = service.create(trainee);
+        final var response = service.createTrainee(new TraineeDto.RegistrationRequest(
+                "John", "Smith", null, null));
 
-        assertEquals("John.Smith", created.getUsername());
-        assertEquals(10, created.getPassword().length());
-        assertTrue(created.isActive());
-        verify(traineeDao).save(created);
+        assertEquals("John.Smith", response.username());
+        assertEquals(10, response.password().length());
+        verify(traineeDao).save(any(Trainee.class));
     }
 
     @Test
     void createUsesAvailableSerialSuffix() {
-        final var trainee = new Trainee();
-        trainee.setFirstName("John");
-        trainee.setLastName("Smith");
         when(traineeDao.findUsernamesStartingWith("John.Smith"))
                 .thenReturn(Set.of("John.Smith", "John.Smith1"));
         when(trainerDao.findUsernamesStartingWith("John.Smith")).thenReturn(Set.of());
         when(traineeDao.save(any(Trainee.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        final var created = service.create(trainee);
+        final var response = service.createTrainee(new TraineeDto.RegistrationRequest(
+                "John", "Smith", null, null));
 
-        assertEquals("John.Smith2", created.getUsername());
+        assertEquals("John.Smith2", response.username());
     }
 
     @Test
-    void updateProfilePreservesCredentials() {
+    void updateUsesMapperAndReturnsUpdatedProfileDto() {
         final var existing = new Trainee();
-        existing.setId(7L);
-        existing.setUsername("John.Smith");
-        existing.setPassword("existing12");
+        final var user = new User();
+        user.setUsername("John.Smith");
+        user.setPassword("existing12");
+        existing.setUser(user);
+        final var request = new TraineeDto.UpdateRequest(
+                "John.Smith", "Jane", "Smith", null, "Updated address", true);
+        final var response = new TraineeDto.UpdatedProfileResponse(
+                "John.Smith", "Jane", "Smith", null, "Updated address", true, List.of());
         when(traineeDao.findByUsername("John.Smith")).thenReturn(Optional.of(existing));
-        when(traineeDao.save(any(Trainee.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(traineeDao.save(existing)).thenReturn(existing);
+        when(traineeMapper.toUpdatedProfileResponse(existing)).thenReturn(response);
 
-        final var changes = new Trainee();
-        changes.setFirstName("John");
-        changes.setLastName("Smith");
-        final var saved = service.updateProfile("John.Smith", "oldPassword", changes);
+        final var result = service.updateTraineeProfile(request);
 
-        assertEquals("John.Smith", saved.getUsername());
-        assertEquals("existing12", saved.getPassword());
+        assertEquals("John.Smith", result.username());
+        assertEquals("Jane", result.firstName());
+        verify(traineeMapper).updateEntityFromDto(request, existing);
+        verify(traineeMapper).toUpdatedProfileResponse(existing);
+        assertEquals("existing12", existing.getUser().getPassword());
+    }
+
+    @Test
+    void mapsProfileEntityToDto() {
+        final var trainee = new Trainee();
+        final var response = new TraineeDto.ProfileResponse(
+                "John", "Smith", null, null, true, List.of());
+        when(traineeDao.findByUsername("John.Smith")).thenReturn(Optional.of(trainee));
+        when(traineeMapper.toProfileResponse(trainee)).thenReturn(response);
+
+        assertEquals(response, service.getTraineeProfile("John.Smith"));
+    }
+
+    @Test
+    void mapsTrainingSearchResultsToResponseDtos() {
+        final var trainee = new Trainee();
+        final var training = new Training();
+        final var trainings = List.of(training);
+        final var response = List.of(new TrainingDto.TraineeTrainingResponse(
+                "Yoga", null, "Yoga", 45, "Alex Coach"));
+        when(traineeDao.findByUsername("John.Smith")).thenReturn(Optional.of(trainee));
+        when(traineeDao.findTrainingsByUsername(
+                "John.Smith", null, null, null, null)).thenReturn(trainings);
+        when(trainingMapper.toTraineeTrainingResponseList(trainings)).thenReturn(response);
+
+        final var result = service.getTraineeTrainings("John.Smith", null, null, null, null);
+
+        assertEquals("Yoga", result.getFirst().trainingName());
+        verify(trainingMapper).toTraineeTrainingResponseList(trainings);
     }
 
     @Test
     void reportsMissingProfile() {
         when(traineeDao.findByUsername("missing")).thenReturn(Optional.empty());
-        assertThrows(EntityNotFoundException.class, () -> service.getProfile("missing", "any-password"));
+        assertThrows(EntityNotFoundException.class, () -> service.getTraineeProfile("missing"));
     }
 
     @Test
-    void deleteProfileAuthenticatesBeforeDeleting() {
+    void rejectsEmptyOrInvalidTrainerLists() {
+        final var empty = new TraineeDto.UpdateTrainersListRequest("John.Smith", List.of());
+        final var invalid = new TraineeDto.UpdateTrainersListRequest(
+                "John.Smith", List.of(new TraineeDto.TrainerUsernameItem(" ")));
+        assertThrows(IllegalArgumentException.class, () -> service.updateTraineeTrainersList(empty));
+        assertThrows(IllegalArgumentException.class, () -> service.updateTraineeTrainersList(invalid));
+        verify(trainerDao, never()).findByUsernames(any());
+    }
+
+    @Test
+    void updateTrainerListReturnsSummaryDtos() {
+        final var trainee = new Trainee();
+        final var trainer = new Trainer();
+        trainer.setUsername("Alex.Coach");
+        final var trainers = List.of(trainer);
+        final var response = List.of(new TrainerDto.Summary(
+                "Alex.Coach", "Alex", "Coach", "Strength"));
+        when(traineeDao.findByUsername("John.Smith")).thenReturn(Optional.of(trainee));
+        when(trainerDao.findByUsernames(Set.of("Alex.Coach"))).thenReturn(trainers);
+        when(traineeDao.save(trainee)).thenReturn(trainee);
+        when(trainerMapper.toSummaryList(trainers)).thenReturn(response);
+
+        assertEquals(response, service.updateTraineeTrainersList(new TraineeDto.UpdateTrainersListRequest(
+                "John.Smith", List.of(new TraineeDto.TrainerUsernameItem("Alex.Coach")))));
+    }
+
+    @Test
+    void deleteProfilePreservesHardDeleteBehavior() {
         final var existing = new Trainee();
-        existing.setUsername("John.Smith");
-        existing.setPassword("password");
         when(traineeDao.findByUsername("John.Smith")).thenReturn(Optional.of(existing));
         when(traineeDao.deleteByUsername("John.Smith")).thenReturn(true);
 
-        assertEquals(true, service.deleteProfile("John.Smith", "password"));
+        service.deleteTraineeProfile("John.Smith");
+
         verify(traineeDao).deleteByUsername("John.Smith");
     }
 
     @Test
-    void rejectsBlankNamesAndMissingUpdateId() {
-        final var blank = new Trainee();
-        blank.setFirstName(" ");
-        blank.setLastName("Smith");
-        assertThrows(IllegalArgumentException.class, () -> service.create(blank));
+    void rejectsBlankRegistrationNames() {
+        assertThrows(IllegalArgumentException.class, () -> service.createTrainee(
+                new TraineeDto.RegistrationRequest(" ", "Smith", null, null)));
         verify(traineeDao, never()).save(any());
-
-        final var invalidUpdate = new Trainee();
-        invalidUpdate.setFirstName(" ");
-        invalidUpdate.setLastName("Smith");
-        assertThrows(IllegalArgumentException.class,
-                () -> service.updateProfile("John.Smith", "password", invalidUpdate));
     }
 }

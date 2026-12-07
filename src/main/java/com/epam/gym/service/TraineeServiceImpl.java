@@ -2,19 +2,28 @@ package com.epam.gym.service;
 
 import com.epam.gym.dao.TraineeDao;
 import com.epam.gym.dao.TrainerDao;
+import com.epam.gym.dto.AuthDto;
+import com.epam.gym.dto.TraineeDto;
+import com.epam.gym.dto.TrainerDto;
+import com.epam.gym.dto.TrainingDto;
 import com.epam.gym.exception.EntityNotFoundException;
+import com.epam.gym.mapper.TraineeMapper;
+import com.epam.gym.mapper.TrainerMapper;
+import com.epam.gym.mapper.TrainingMapper;
 import com.epam.gym.model.Trainee;
 import com.epam.gym.model.Trainer;
-import com.epam.gym.model.Training;
+import com.epam.gym.model.User;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 public class TraineeServiceImpl implements TraineeService {
@@ -23,109 +32,112 @@ public class TraineeServiceImpl implements TraineeService {
     private final TraineeDao traineeDao;
     private final TrainerDao trainerDao;
     private final ProfileCredentialGenerator credentialGenerator;
+    private final TraineeMapper traineeMapper;
+    private final TrainerMapper trainerMapper;
+    private final TrainingMapper trainingMapper;
 
     public TraineeServiceImpl(final TraineeDao traineeDao, final TrainerDao trainerDao,
-                              final ProfileCredentialGenerator credentialGenerator) {
+                              final ProfileCredentialGenerator credentialGenerator,
+                              final TraineeMapper traineeMapper, final TrainerMapper trainerMapper,
+                              final TrainingMapper trainingMapper) {
         this.traineeDao = traineeDao;
         this.trainerDao = trainerDao;
         this.credentialGenerator = credentialGenerator;
+        this.traineeMapper = traineeMapper;
+        this.trainerMapper = trainerMapper;
+        this.trainingMapper = trainingMapper;
     }
 
     @Override
     @Transactional
-    public Trainee create(final Trainee trainee) {
-        validateProfile(trainee);
-        trainee.setUsername(credentialGenerator.generateUsername(
-                trainee.getFirstName(), trainee.getLastName()));
-        trainee.setPassword(credentialGenerator.generatePassword());
-        trainee.setActive(true);
+    public AuthDto.RegistrationResponse createTrainee(final TraineeDto.RegistrationRequest request) {
+        validateRegistration(request);
+        final var username = credentialGenerator.generateUsername(request.firstName(), request.lastName());
+        ensureNoExistingRole(username);
+        final var password = credentialGenerator.generatePassword();
+
+        final var user = new User();
+        user.setFirstName(request.firstName());
+        user.setLastName(request.lastName());
+        user.setUsername(username);
+        user.setPassword(password);
+        user.setActive(true);
+
+        final var trainee = new Trainee();
+        trainee.setUser(user);
+        trainee.setDateOfBirth(toLocalDate(request.dateOfBirth()));
+        trainee.setAddress(request.address());
         final var saved = traineeDao.save(trainee);
-        log.info("Created trainee id={} username={}", saved.getId(), saved.getUsername());
-        return saved;
+        log.info("Created trainee id={} username={}", saved.getId(), username);
+        return new AuthDto.RegistrationResponse(username, password);
     }
 
     @Override
-    public Trainee getProfile(final String username, final String password) {
-        return findTrainee(username);
-    }
-
-    @Override
-    @Transactional
-    public void changePassword(final String username, final String password, final String newPassword) {
-        final var trainee = findTrainee(username);
-        ServiceValidation.requireText(newPassword, "New password");
-        trainee.getUser().setPassword(newPassword);
-        traineeDao.save(trainee);
-        log.info("Changed trainee password username={}", username);
+    @Transactional(readOnly = true)
+    public TraineeDto.ProfileResponse getTraineeProfile(final String username) {
+        return traineeMapper.toProfileResponse(findTrainee(username));
     }
 
     @Override
     @Transactional
-    public Trainee updateProfile(final String username, final String password, final Trainee changes) {
-        validateProfile(changes);
-        final var trainee = findTrainee(username);
-        trainee.getUser().setFirstName(changes.getFirstName());
-        trainee.getUser().setLastName(changes.getLastName());
-        trainee.setDateOfBirth(changes.getDateOfBirth());
-        trainee.setAddress(changes.getAddress());
+    public TraineeDto.UpdatedProfileResponse updateTraineeProfile(final TraineeDto.UpdateRequest request) {
+        validateUpdate(request);
+        final var trainee = findTrainee(request.username());
+        traineeMapper.updateEntityFromDto(request, trainee);
         final var saved = traineeDao.save(trainee);
-        log.info("Updated trainee profile username={}", username);
-        return saved;
+        log.info("Updated trainee profile username={}", request.username());
+        return traineeMapper.toUpdatedProfileResponse(saved);
     }
 
     @Override
     @Transactional
-    public boolean toggleActivation(final String username, final String password) {
-        final var trainee = findTrainee(username);
-        trainee.getUser().setActive(!trainee.getUser().isActive());
-        traineeDao.save(trainee);
-        log.info("Toggled trainee activation username={} active={}", username,
-                trainee.getUser().isActive());
-        return trainee.getUser().isActive();
-    }
-
-    @Override
-    @Transactional
-    public boolean deleteProfile(final String username, final String password) {
+    public void deleteTraineeProfile(final String username) {
         findTrainee(username);
-        final var deleted = traineeDao.deleteByUsername(username);
-        if (!deleted) {
+        if (!traineeDao.deleteByUsername(username)) {
             throw new EntityNotFoundException("Trainee not found: " + username);
         }
         log.info("Deleted trainee profile username={}", username);
-        return true;
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<Training> getTrainings(final String username, final String password,
-                                       final LocalDate fromDate, final LocalDate toDate,
-                                       final String trainerName, final String trainingType) {
+    public List<TrainingDto.TraineeTrainingResponse> getTraineeTrainings(
+            final String username, final LocalDate fromDate, final LocalDate toDate,
+            final String trainerName, final String trainingType) {
         findTrainee(username);
-        return traineeDao.findTrainingsByUsername(username, fromDate, toDate, trainerName, trainingType);
+        return trainingMapper.toTraineeTrainingResponseList(
+                traineeDao.findTrainingsByUsername(username, fromDate, toDate, trainerName, trainingType));
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<Trainer> getUnassignedTrainers(final String username, final String password) {
-        findTrainee(username);
-        return traineeDao.findUnassignedTrainers(username);
+    public List<TrainerDto.Summary> getUnassignedTrainers(final String traineeUsername) {
+        findTrainee(traineeUsername);
+        return trainerMapper.toSummaryList(traineeDao.findUnassignedTrainers(traineeUsername));
     }
 
     @Override
     @Transactional
-    public Trainee updateTrainers(final String username, final String password,
-                                 final Set<String> trainerUsernames) {
-        final var trainee = findTrainee(username);
-        if (trainerUsernames == null || trainerUsernames.stream().anyMatch(value -> value == null || value.isBlank())) {
-            log.error("Invalid trainer username list for trainee username={}", username);
-            throw new IllegalArgumentException("Trainer usernames must not be null or blank");
+    public List<TrainerDto.Summary> updateTraineeTrainersList(
+            final TraineeDto.UpdateTrainersListRequest request) {
+        if (request == null || request.traineeUsername() == null || request.traineeUsername().isBlank()) {
+            throw new IllegalArgumentException("Trainee username must not be blank");
         }
+        if (request.trainers() == null || request.trainers().isEmpty()
+                || request.trainers().stream().anyMatch(item ->
+                item == null || item.trainerUsername() == null || item.trainerUsername().isBlank())) {
+            throw new IllegalArgumentException("Trainer usernames must not be empty or blank");
+        }
+
+        final var trainerUsernames = request.trainers().stream()
+                .map(TraineeDto.TrainerUsernameItem::trainerUsername)
+                .collect(Collectors.toSet());
+        final var trainee = findTrainee(request.traineeUsername());
         final List<Trainer> trainers = trainerDao.findByUsernames(trainerUsernames);
         if (trainers.size() != trainerUsernames.size()) {
             final Set<String> foundUsernames = trainers.stream()
                     .map(Trainer::getUsername)
-                    .collect(java.util.stream.Collectors.toSet());
+                    .collect(Collectors.toSet());
             final var missing = new HashSet<>(trainerUsernames);
             missing.removeAll(foundUsernames);
             throw new EntityNotFoundException("Trainer(s) not found: " + missing);
@@ -137,21 +149,42 @@ public class TraineeServiceImpl implements TraineeService {
         trainers.forEach(trainee::addTrainer);
         final var saved = traineeDao.save(trainee);
         log.info("Updated trainee trainer assignments username={} trainerCount={}",
-                username, trainers.size());
-        return saved;
+                request.traineeUsername(), trainers.size());
+        return trainerMapper.toSummaryList(trainers);
     }
 
-    private void validateProfile(final Trainee trainee) {
-        if (trainee == null) {
-            log.error("Invalid trainee profile: profile is null");
-            throw new IllegalArgumentException("Trainee must not be null");
+    private void validateRegistration(final TraineeDto.RegistrationRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("Trainee registration request must not be null");
         }
-        ServiceValidation.requireText(trainee.getFirstName(), "Trainee first name");
-        ServiceValidation.requireText(trainee.getLastName(), "Trainee last name");
+        ServiceValidation.requireText(request.firstName(), "Trainee first name");
+        ServiceValidation.requireText(request.lastName(), "Trainee last name");
+    }
+
+    private void validateUpdate(final TraineeDto.UpdateRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("Trainee update request must not be null");
+        }
+        ServiceValidation.requireText(request.username(), "Trainee username");
+        ServiceValidation.requireText(request.firstName(), "Trainee first name");
+        ServiceValidation.requireText(request.lastName(), "Trainee last name");
+        if (request.isActive() == null) {
+            throw new IllegalArgumentException("Trainee activation state must not be null");
+        }
+    }
+
+    private void ensureNoExistingRole(final String username) {
+        if (traineeDao.findByUsername(username).isPresent() || trainerDao.findByUsername(username).isPresent()) {
+            throw new IllegalStateException("A user with this username already has a role: " + username);
+        }
     }
 
     private Trainee findTrainee(final String username) {
         return traineeDao.findByUsername(username)
                 .orElseThrow(() -> new EntityNotFoundException("Trainee not found: " + username));
+    }
+
+    private LocalDate toLocalDate(final java.util.Date date) {
+        return date == null ? null : date.toInstant().atZone(ZoneOffset.UTC).toLocalDate();
     }
 }

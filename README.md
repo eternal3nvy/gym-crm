@@ -1,18 +1,48 @@
 # Gym CRM
 
-A Spring Core module that manages gym trainees, trainers, and training sessions using PostgreSQL, JPA, and Hibernate.
+A Spring Web MVC application that manages gym trainees, trainers, and training sessions via a REST API using PostgreSQL, JPA, and Hibernate.
 
 ## Project Structure
 
-- `src/main/java/com/epam/gym/model/` - Domain objects: `User`, `Trainee`, `Trainer`, `Training`, and `TrainingType`.
-- `src/main/java/com/epam/gym/dao/` - DAO interfaces for entity CRUD and username lookup operations.
-- `src/main/java/com/epam/gym/dao/jpa/` - EntityManager-based DAO implementations and Criteria API searches.
-- `src/main/java/com/epam/gym/service/` - Business operations for trainees, trainers, trainings, and profile credentials.
-- `src/main/java/com/epam/gym/facade/` - `GymFacade`, providing the main entry point for application operations.
-- `src/main/java/com/epam/gym/config/` - Spring Java configuration for JPA, transactions, and SQL initialization.
-- `src/main/java/com/epam/gym/exception/` - Application-specific exceptions.
-- `src/main/resources/` - Database schema and seed scripts, connection properties, and Logback configuration.
-- `src/test/java/com/epam/gym/` - Unit tests for services, DAOs, and Spring context startup.
+- `src/main/java/com/epam/gym/GymWebApplicationInitializer.java` - Servlet initializer bootstrapping Spring MVC and registering `RestLoggingFilter` for WAR deployment without `web.xml`.
+- `src/main/java/com/epam/gym/controller/` - REST controllers (`AuthController`, `TraineeController`, `TrainerController`, `TrainingController`) exposing 17 endpoints documented with OpenAPI/Swagger annotations.
+- `src/main/java/com/epam/gym/dto/` - Domain-grouped Request/Response DTO records (`AuthDto`, `TraineeDto`, `TrainerDto`, `TrainingDto`, `ErrorResponse`) with Jakarta Bean Validation constraints.
+- `src/main/java/com/epam/gym/mapper/` - MapStruct interfaces (`TraineeMapper`, `TrainerMapper`, `TrainingMapper`) decoupling JPA entities from the REST layer.
+- `src/main/java/com/epam/gym/service/` - Business operations for authentication, trainees, trainers, trainings, and training types.
+- `src/main/java/com/epam/gym/dao/` - DAO interfaces and `EntityManager`-based JPA implementations with Criteria API queries.
+- `src/main/java/com/epam/gym/model/` - Domain entities: `User`, `Trainee`, `Trainer`, `Training`, and `TrainingType`.
+- `src/main/java/com/epam/gym/exception/` - `GlobalExceptionHandler` (`@RestControllerAdvice`) and domain/authentication exceptions.
+- `src/main/java/com/epam/gym/filter/` - `RestLoggingFilter` (`OncePerRequestFilter`) providing transaction-level `MDC` tracing (`X-Transaction-Id`) and masked REST call logging.
+- `src/main/java/com/epam/gym/config/` - Spring Java configuration (`AppConfig` implementing `WebMvcConfigurer`) for JPA, transactions, validation, and SQL initialization.
+- `src/main/resources/` - Database schema/seed scripts, validation messages (`ValidationMessages.properties`), connection properties, and Logback configuration.
+- `src/test/java/com/epam/gym/` - Unit and `MockMvc` tests for controllers, mappers, services, DAOs, and Spring context startup.
+
+## REST API Endpoints
+
+### Authentication (`/api/auth`)
+- `GET /api/auth/login` - Authenticate user by `username` and `password`
+- `PUT /api/auth/login` - Change user password
+
+### Trainees (`/api/trainees`)
+- `POST /api/trainees` - Register a new trainee (`201 Created`, returns generated credentials)
+- `GET /api/trainees/{username}` - Retrieve trainee profile and assigned trainers
+- `PUT /api/trainees/{username}` - Update trainee profile (`username` is immutable)
+- `DELETE /api/trainees/{username}` - Hard-delete trainee profile and cascade-delete associated trainings
+- `GET /api/trainees/{username}/unassigned-trainers` - List active trainers not assigned to the trainee
+- `PUT /api/trainees/{username}/trainers` - Replace trainee's assigned trainers list
+- `GET /api/trainees/{username}/trainings` - Filter trainee trainings by `periodFrom`, `periodTo`, `trainerName`, and `trainingType`
+- `PATCH /api/trainees/{username}` - Activate or deactivate trainee profile (non-idempotent)
+
+### Trainers (`/api/trainers`)
+- `POST /api/trainers` - Register a new trainer (`201 Created`, returns generated credentials)
+- `GET /api/trainers/{username}` - Retrieve trainer profile and assigned trainees
+- `PUT /api/trainers/{username}` - Update trainer profile (`username` and `specialization` are read-only)
+- `GET /api/trainers/{username}/trainings` - Filter trainer trainings by `periodFrom`, `periodTo`, and `traineeName`
+- `PATCH /api/trainers/{username}` - Activate or deactivate trainer profile (non-idempotent)
+
+### Trainings & Training Types (`/api`)
+- `POST /api/trainings` - Add a new training session
+- `GET /api/training-types` - Retrieve the constant list of available training types
 
 ## Models
 
@@ -34,7 +64,7 @@ Represents a gym member and has a one-to-one relationship with `User`.
 - `dateOfBirth` - Trainee's date of birth
 - `address` - Contact or home address
 
-Trainees can be created, updated, selected, and deleted.
+Trainees can be created, updated, selected, activated/deactivated, and deleted.
 
 ### Trainer
 
@@ -42,26 +72,27 @@ Represents a gym instructor and has a one-to-one relationship with `User`.
 
 - `specialization` - The trainer's `TrainingType`
 
-Trainers can be created, updated, and selected.
+Trainers can be created, updated, activated/deactivated, and selected.
 
 ### Training
 
 Represents a scheduled training session.
 
 - `id` - Unique training identifier
-- `traineeId` - Identifier of the participating trainee
-- `trainerId` - Identifier of the assigned trainer
+- `trainee` - Participating trainee
+- `trainer` - Assigned trainer
 - `trainingName` - Name of the training session
 - `trainingType` - Category of the training
-- `trainingDate` - Date of the session
+- `trainingDate` - Date of the session (`yyyy-MM-dd`)
 - `trainingDuration` - Duration in minutes
 
-Trainings can be created and selected.
+Trainings can be created and selected via REST (updates and deletions are disallowed).
 
 ### TrainingType
 
 Describes a category of training, stored as a separate database row.
 
+- `id` - Unique training type identifier
 - `name` - Unique training category name, such as Cardio or Yoga
 
 ## Relationships
@@ -70,30 +101,9 @@ Describes a category of training, stored as a separate database row.
 - Trainees and trainers are related many-to-many; a trainee can have multiple trainers.
 - A training links one trainee and one trainer and references a `TrainingType`.
 
-### Why is Training Type a separate table?
-
-Training types are stored once in their own table and referenced through a foreign key. This avoids repeating category strings in every training, prevents spelling differences and typos, and lets the database enforce that each value is valid. If a training type is renamed, only its single row needs to change. New types can be added as data without changing a Java enum or redeploying the application.
-
 ## Running
-
-The application starts through `com.epam.gym.Main`. On startup, `schema.sql` creates missing tables and indexes, `data.sql` seeds training types and sample profiles/trainings, and Hibernate validates the mappings:
-
-```bash
-mvn clean test
-mvn exec:java -Dexec.mainClass="com.epam.gym.Main"
-```
 
 Start the local PostgreSQL database with Docker Compose:
 
 ```bash
 docker compose up -d
-```
-
-Compose exposes PostgreSQL on port `5433` by default to avoid colliding with an existing local database. Set `DB_URL=jdbc:postgresql://localhost:5433/gym_crm` before starting the application. Override the database port with `POSTGRES_PORT`; `DB_USERNAME` and `DB_PASSWORD` configure the container and the application connection. The Compose volume preserves database data across container restarts.
-
-If PostgreSQL rejects the host JVM's timezone alias during connection startup (for example, `Europe/Kiev`), run Maven with UTC as the JVM timezone:
-
-```powershell
-$env:MAVEN_OPTS="-Duser.timezone=UTC"
-mvn exec:java -Dexec.mainClass="com.epam.gym.Main"
-```

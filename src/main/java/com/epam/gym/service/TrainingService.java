@@ -1,9 +1,7 @@
 package com.epam.gym.service;
 
-import com.epam.gym.model.Training;
-
-import java.util.List;
+import com.epam.gym.dto.TrainingDto;
 
 public interface TrainingService {
-    Training addTraining(String username, String password, Training training);
+    void addTraining(TrainingDto.AddRequest request);
 }

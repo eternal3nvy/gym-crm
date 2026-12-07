@@ -4,6 +4,7 @@ import com.epam.gym.dao.TraineeDao;
 import com.epam.gym.dao.TrainerDao;
 import com.epam.gym.dao.TrainingDao;
 import com.epam.gym.dao.TrainingTypeDao;
+import com.epam.gym.dto.TrainingDto;
 import com.epam.gym.exception.EntityNotFoundException;
 import com.epam.gym.model.Trainee;
 import com.epam.gym.model.Trainer;
@@ -12,17 +13,19 @@ import com.epam.gym.model.TrainingType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.Date;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -45,66 +48,51 @@ class TrainingServiceImplTest {
     }
 
     @Test
-    void addsTrainingAfterAuthenticationAndResolvesReferences() {
+    void addsTrainingFromRequestDtoAfterResolvingReferences() {
         final var trainee = new Trainee();
         trainee.setUsername("Jane.Doe");
         final var trainer = new Trainer();
         trainer.setUsername("Alex.Coach");
+        trainer.setSpecialization(new TrainingType("Cardio"));
         final var type = new TrainingType("Cardio");
         when(traineeDao.findByUsername("Jane.Doe")).thenReturn(Optional.of(trainee));
         when(trainerDao.findByUsername("Alex.Coach")).thenReturn(Optional.of(trainer));
         when(trainingTypeDao.findByName("Cardio")).thenReturn(Optional.of(type));
-        when(trainingDao.save(any(Training.class))).thenAnswer(invocation -> {
-            final var saved = invocation.<Training>getArgument(0);
-            saved.setId(5L);
-            return saved;
-        });
+        when(trainingDao.save(any(Training.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        final var request = new TrainingDto.AddRequest(
+                "Jane.Doe", "Alex.Coach", "Morning Cardio",
+                Date.from(LocalDate.of(2026, 11, 30).atStartOfDay(ZoneOffset.UTC).toInstant()), 45);
 
-        final var input = new Training();
-        final var traineeReference = new Trainee();
-        traineeReference.setUsername("Jane.Doe");
-        final var trainerReference = new Trainer();
-        trainerReference.setUsername("Alex.Coach");
-        input.setTrainee(traineeReference);
-        input.setTrainer(trainerReference);
-        input.setTrainingType(new TrainingType("Cardio"));
-        input.setTrainingName("Morning Cardio");
-        input.setTrainingDate(LocalDate.of(2026, 11, 30));
-        input.setTrainingDuration(45);
+        service.addTraining(request);
 
-        final var created = service.addTraining("Jane.Doe", "password", input);
-
-        assertEquals(5L, created.getId());
-        assertEquals(trainee, created.getTrainee());
-        assertEquals(trainer, created.getTrainer());
+        final var captor = ArgumentCaptor.forClass(Training.class);
+        verify(trainingDao).save(captor.capture());
+        final var saved = captor.getValue();
+        assertEquals(trainee, saved.getTrainee());
+        assertEquals(trainer, saved.getTrainer());
+        assertEquals(type, saved.getTrainingType());
+        assertEquals("Morning Cardio", saved.getTrainingName());
+        assertEquals(LocalDate.of(2026, 11, 30), saved.getTrainingDate());
+        assertEquals(45, saved.getTrainingDuration());
     }
 
     @Test
     void rejectsMissingRequiredTrainingFields() {
-        assertThrows(IllegalArgumentException.class,
-                () -> service.addTraining("Jane.Doe", "password", null));
+        assertThrows(IllegalArgumentException.class, () -> service.addTraining(null));
+        final var invalid = new TrainingDto.AddRequest(
+                "Jane.Doe", "Alex.Coach", "Training", null, 0);
+        assertThrows(IllegalArgumentException.class, () -> service.addTraining(invalid));
         verify(trainingDao, never()).save(any());
-
-        assertThrows(IllegalArgumentException.class,
-                () -> service.addTraining("Jane.Doe", "password", new Training()));
     }
 
     @Test
     void rejectsMissingProfiles() {
         when(traineeDao.findByUsername("missing")).thenReturn(Optional.empty());
-        final var input = new Training();
-        final var trainee = new Trainee();
-        trainee.setUsername("missing");
-        input.setTrainee(trainee);
-        final var trainer = new Trainer();
-        trainer.setUsername("Alex.Coach");
-        input.setTrainer(trainer);
-        input.setTrainingType(new TrainingType("Cardio"));
-        input.setTrainingName("Morning Cardio");
-        input.setTrainingDate(LocalDate.of(2026, 11, 30));
-        input.setTrainingDuration(45);
+        final var request = new TrainingDto.AddRequest(
+                "missing", "Alex.Coach", "Morning Cardio",
+                Date.from(LocalDate.of(2026, 11, 30).atStartOfDay(ZoneOffset.UTC).toInstant()), 45);
 
-        assertThrows(EntityNotFoundException.class, () -> service.addTraining("Jane.Doe", "password", input));
+        assertThrows(EntityNotFoundException.class, () -> service.addTraining(request));
         verify(trainingDao, never()).save(any());
     }
 }
