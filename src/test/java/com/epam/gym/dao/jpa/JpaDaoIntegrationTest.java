@@ -11,6 +11,10 @@ import com.epam.gym.model.TrainingType;
 import com.epam.gym.model.User;
 import com.epam.gym.service.ProfileCredentialGenerator;
 import com.epam.gym.service.TraineeServiceImpl;
+import com.epam.gym.dto.TraineeDto;
+import com.epam.gym.mapper.TraineeMapper;
+import com.epam.gym.mapper.TrainerMapper;
+import com.epam.gym.mapper.TrainingMapper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import org.junit.jupiter.api.AfterAll;
@@ -154,12 +158,13 @@ class JpaDaoIntegrationTest {
                 return duplicateUsername;
             }
         };
-        final var service = new TraineeServiceImpl(traineeDao, trainerDao, credentialGenerator);
-        final var trainee = new Trainee();
-        trainee.setFirstName("New");
-        trainee.setLastName("Trainee");
+        final var service = new TraineeServiceImpl(traineeDao, trainerDao, credentialGenerator,
+                org.mockito.Mockito.mock(TraineeMapper.class),
+                org.mockito.Mockito.mock(TrainerMapper.class),
+                org.mockito.Mockito.mock(TrainingMapper.class));
+        final var trainee = new TraineeDto.RegistrationRequest("New", "Trainee", null, null);
 
-        assertThrows(RuntimeException.class, () -> transaction.execute(status -> service.create(trainee)));
+        assertThrows(RuntimeException.class, () -> transaction.execute(status -> service.createTrainee(trainee)));
 
         final var counts = transaction.execute(status -> entityManager.createQuery("""
                         select count(user) from User user where user.username = :username
