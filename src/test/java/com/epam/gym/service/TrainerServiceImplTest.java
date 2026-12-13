@@ -4,21 +4,27 @@ import com.epam.gym.dao.TraineeDao;
 import com.epam.gym.dao.TrainerDao;
 import com.epam.gym.dao.TrainingDao;
 import com.epam.gym.dao.TrainingTypeDao;
+import com.epam.gym.dto.TrainerDto;
+import com.epam.gym.dto.TrainingDto;
 import com.epam.gym.exception.EntityNotFoundException;
+import com.epam.gym.mapper.TrainerMapper;
+import com.epam.gym.mapper.TrainingMapper;
 import com.epam.gym.model.Trainer;
+import com.epam.gym.model.Training;
 import com.epam.gym.model.TrainingType;
+import com.epam.gym.model.User;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -34,79 +40,97 @@ class TrainerServiceImplTest {
     private TrainingTypeDao trainingTypeDao;
     @Mock
     private TrainingDao trainingDao;
+    @Mock
+    private TrainerMapper trainerMapper;
+    @Mock
+    private TrainingMapper trainingMapper;
 
     private TrainerServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        service = new TrainerServiceImpl(
-                trainerDao,
-                trainingTypeDao,
-                new ProfileCredentialGenerator(traineeDao, trainerDao),
-                trainingDao);
+        service = new TrainerServiceImpl(trainerDao, traineeDao, trainingTypeDao,
+                new ProfileCredentialGenerator(traineeDao, trainerDao), trainingDao,
+                trainerMapper, trainingMapper);
     }
 
     @Test
-    void createGeneratesUniqueCredentialsAndUpdatePreservesThem() {
-        final var specialization = new TrainingType("Strength");
-        when(trainingTypeDao.findByName("Strength")).thenReturn(Optional.of(specialization));
-        when(trainerDao.findUsernamesStartingWith("Alex.River"))
-                .thenReturn(Set.of("Alex.River"));
+    void createGeneratesUniqueCredentialsAndReturnsRegistrationDto() {
+        when(trainingTypeDao.findByName("Strength")).thenReturn(Optional.of(new TrainingType("Strength")));
+        when(trainerDao.findUsernamesStartingWith("Alex.River")).thenReturn(Set.of("Alex.River"));
         when(traineeDao.findUsernamesStartingWith("Alex.River")).thenReturn(Set.of());
         when(trainerDao.save(any(Trainer.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
+        final var response = service.createTrainer(new TrainerDto.RegistrationRequest(
+                "Alex", "River", "Strength"));
+
+        assertEquals("Alex.River1", response.username());
+        assertEquals(10, response.password().length());
+        verify(trainerDao).save(any(Trainer.class));
+    }
+
+    @Test
+    void updateUsesMapperAndReturnsUpdatedProfileWithoutChangingSpecialization() {
         final var trainer = new Trainer();
-        trainer.setFirstName("Alex");
-        trainer.setLastName("River");
+        final var user = new User();
+        user.setUsername("Alex.River");
+        user.setPassword("existing12");
+        trainer.setUser(user);
+        final var specialization = new TrainingType("Strength");
         trainer.setSpecialization(specialization);
-        final var created = service.create(trainer);
-        assertEquals("Alex.River1", created.getUsername());
-        assertEquals(10, created.getPassword().length());
-        assertTrue(created.isActive());
+        final var request = new TrainerDto.UpdateRequest(
+                "Alex.River", "Alexander", "River", "Cardio", true);
+        final var response = new TrainerDto.UpdatedProfileResponse(
+                "Alex.River", "Alexander", "River", "Strength", true, List.of());
+        when(trainerDao.findByUsername("Alex.River")).thenReturn(Optional.of(trainer));
+        when(trainerDao.save(trainer)).thenReturn(trainer);
+        when(trainerMapper.toUpdatedProfileResponse(trainer)).thenReturn(response);
 
-        final var existing = new Trainer();
-        existing.setId(3L);
-        existing.setFirstName("Alex");
-        existing.setLastName("River");
-        existing.setUsername(created.getUsername());
-        existing.setPassword(created.getPassword());
-        existing.setSpecialization(specialization);
-        when(trainerDao.findByUsername(created.getUsername())).thenReturn(Optional.of(existing));
-        when(trainerDao.save(any(Trainer.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        final var updated = service.updateTrainerProfile(request);
 
-        final var changes = new Trainer();
-        changes.setFirstName("Alexander");
-        changes.setLastName("River");
-        changes.setSpecialization(specialization);
-        final var updated = service.updateProfile(created.getUsername(), created.getPassword(), changes);
-        assertEquals(created.getUsername(), updated.getUsername());
-        assertEquals(created.getPassword(), updated.getPassword());
-        assertEquals("Alexander", updated.getFirstName());
+        assertEquals("Alex.River", updated.username());
+        assertEquals("Strength", updated.specialization());
+        assertEquals("existing12", trainer.getUser().getPassword());
+        verify(trainerMapper).updateEntityFromDto(request, trainer);
     }
 
     @Test
     void rejectsBlankRequiredFieldsBeforeSaving() {
-        final var blank = new Trainer();
-        blank.setFirstName("");
-        blank.setLastName("River");
-        blank.setSpecialization(new TrainingType("Strength"));
-        assertThrows(IllegalArgumentException.class, () -> service.create(blank));
-
-        final var missingSpecialization = new Trainer();
-        missingSpecialization.setFirstName("Alex");
-        missingSpecialization.setLastName("River");
-        assertThrows(IllegalArgumentException.class, () -> service.create(missingSpecialization));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.createTrainer(new TrainerDto.RegistrationRequest("", "River", "Strength")));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.createTrainer(new TrainerDto.RegistrationRequest("Alex", "River", " ")));
         verify(trainerDao, never()).save(any());
     }
 
     @Test
     void reportsUnknownTrainingType() {
-        final var trainer = new Trainer();
-        trainer.setFirstName("Alex");
-        trainer.setLastName("River");
-        trainer.setSpecialization(new TrainingType("Unknown"));
         when(trainingTypeDao.findByName("Unknown")).thenReturn(Optional.empty());
-        assertThrows(EntityNotFoundException.class, () -> service.create(trainer));
+        assertThrows(EntityNotFoundException.class, () -> service.createTrainer(
+                new TrainerDto.RegistrationRequest("Alex", "River", "Unknown")));
         verify(trainerDao, never()).save(any());
+    }
+
+    @Test
+    void reportsMissingTrainerProfile() {
+        when(trainerDao.findByUsername("missing")).thenReturn(Optional.empty());
+        assertThrows(EntityNotFoundException.class, () -> service.getTrainerProfile("missing"));
+    }
+
+    @Test
+    void mapsTrainingSearchResultsToResponseDtos() {
+        final var trainer = new Trainer();
+        final var training = new Training();
+        final var trainings = List.of(training);
+        final var response = List.of(new TrainingDto.TrainerTrainingResponse(
+                "Yoga", null, "Yoga", 45, "Jane Doe"));
+        when(trainerDao.findByUsername("Alex.Coach")).thenReturn(Optional.of(trainer));
+        when(trainingDao.findTrainerTrainings("Alex.Coach", null, null, null)).thenReturn(trainings);
+        when(trainingMapper.toTrainerTrainingResponseList(trainings)).thenReturn(response);
+
+        final var result = service.getTrainerTrainings("Alex.Coach", null, null, null);
+
+        assertEquals("Jane Doe", result.getFirst().traineeName());
+        verify(trainingMapper).toTrainerTrainingResponseList(trainings);
     }
 }
