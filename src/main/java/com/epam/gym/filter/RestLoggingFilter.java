@@ -26,6 +26,7 @@ import java.util.regex.Pattern;
  * status code, execution duration, and masked payloads (hiding sensitive password fields).
  */
 @Slf4j
+@Component
 public class RestLoggingFilter extends OncePerRequestFilter {
 
     public static final String TRANSACTION_ID_KEY = "transactionId";

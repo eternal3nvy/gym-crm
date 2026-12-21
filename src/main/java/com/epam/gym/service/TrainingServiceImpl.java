@@ -7,8 +7,10 @@ import com.epam.gym.dao.TrainingTypeDao;
 import com.epam.gym.dto.TrainingDto;
 import com.epam.gym.exception.EntityNotFoundException;
 import com.epam.gym.model.Training;
+import com.epam.gym.service.event.TrainingCreatedEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,13 +24,16 @@ public class TrainingServiceImpl implements TrainingService {
     private final TraineeDao traineeDao;
     private final TrainerDao trainerDao;
     private final TrainingTypeDao trainingTypeDao;
+    private final ApplicationEventPublisher eventPublisher;
 
     public TrainingServiceImpl(final TrainingDao trainingDao, final TraineeDao traineeDao,
-                               final TrainerDao trainerDao, final TrainingTypeDao trainingTypeDao) {
+                               final TrainerDao trainerDao, final TrainingTypeDao trainingTypeDao,
+                               final ApplicationEventPublisher eventPublisher) {
         this.trainingDao = trainingDao;
         this.traineeDao = traineeDao;
         this.trainerDao = trainerDao;
         this.trainingTypeDao = trainingTypeDao;
+        this.eventPublisher = eventPublisher;
     }
 
     @Override
@@ -55,6 +60,7 @@ public class TrainingServiceImpl implements TrainingService {
         final var saved = trainingDao.save(training);
         log.info("Added training id={} trainee={} trainer={}", saved.getId(),
                 trainee.getUsername(), trainer.getUsername());
+        eventPublisher.publishEvent(new TrainingCreatedEvent());
     }
 
     private void validateTraining(final TrainingDto.AddRequest request) {

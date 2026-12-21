@@ -13,8 +13,10 @@ import com.epam.gym.mapper.TrainingMapper;
 import com.epam.gym.model.Trainee;
 import com.epam.gym.model.Trainer;
 import com.epam.gym.model.User;
+import com.epam.gym.service.event.TraineeRegisteredEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,17 +37,20 @@ public class TraineeServiceImpl implements TraineeService {
     private final TraineeMapper traineeMapper;
     private final TrainerMapper trainerMapper;
     private final TrainingMapper trainingMapper;
+    private final ApplicationEventPublisher eventPublisher;
 
     public TraineeServiceImpl(final TraineeDao traineeDao, final TrainerDao trainerDao,
                               final ProfileCredentialGenerator credentialGenerator,
                               final TraineeMapper traineeMapper, final TrainerMapper trainerMapper,
-                              final TrainingMapper trainingMapper) {
+                              final TrainingMapper trainingMapper,
+                              final ApplicationEventPublisher eventPublisher) {
         this.traineeDao = traineeDao;
         this.trainerDao = trainerDao;
         this.credentialGenerator = credentialGenerator;
         this.traineeMapper = traineeMapper;
         this.trainerMapper = trainerMapper;
         this.trainingMapper = trainingMapper;
+        this.eventPublisher = eventPublisher;
     }
 
     @Override
@@ -69,6 +74,7 @@ public class TraineeServiceImpl implements TraineeService {
         trainee.setAddress(request.address());
         final var saved = traineeDao.save(trainee);
         log.info("Created trainee id={} username={}", saved.getId(), username);
+        eventPublisher.publishEvent(new TraineeRegisteredEvent());
         return new AuthDto.RegistrationResponse(username, password);
     }
 
