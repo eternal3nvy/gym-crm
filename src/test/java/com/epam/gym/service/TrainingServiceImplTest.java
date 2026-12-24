@@ -10,12 +10,14 @@ import com.epam.gym.model.Trainee;
 import com.epam.gym.model.Trainer;
 import com.epam.gym.model.Training;
 import com.epam.gym.model.TrainingType;
+import com.epam.gym.service.event.TrainingCreatedEvent;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -39,12 +41,14 @@ class TrainingServiceImplTest {
     private TrainerDao trainerDao;
     @Mock
     private TrainingTypeDao trainingTypeDao;
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     private TrainingServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        service = new TrainingServiceImpl(trainingDao, traineeDao, trainerDao, trainingTypeDao);
+        service = new TrainingServiceImpl(trainingDao, traineeDao, trainerDao, trainingTypeDao, eventPublisher);
     }
 
     @Test
@@ -73,6 +77,7 @@ class TrainingServiceImplTest {
         assertEquals(type, saved.getTrainingType());
         assertEquals("Morning Cardio", saved.getTrainingName());
         assertEquals(LocalDate.of(2026, 11, 30), saved.getTrainingDate());
+        verify(eventPublisher).publishEvent(new TrainingCreatedEvent());
         assertEquals(45, saved.getTrainingDuration());
     }
 

@@ -13,8 +13,10 @@ import com.epam.gym.mapper.TrainingMapper;
 import com.epam.gym.model.Trainer;
 import com.epam.gym.model.TrainingType;
 import com.epam.gym.model.User;
+import com.epam.gym.service.event.TrainerRegisteredEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,12 +34,14 @@ public class TrainerServiceImpl implements TrainerService {
     private final TrainingDao trainingDao;
     private final TrainerMapper trainerMapper;
     private final TrainingMapper trainingMapper;
+    private final ApplicationEventPublisher eventPublisher;
 
     public TrainerServiceImpl(final TrainerDao trainerDao, final TraineeDao traineeDao,
                               final TrainingTypeDao trainingTypeDao,
                               final ProfileCredentialGenerator credentialGenerator,
                               final TrainingDao trainingDao, final TrainerMapper trainerMapper,
-                              final TrainingMapper trainingMapper) {
+                              final TrainingMapper trainingMapper,
+                              final ApplicationEventPublisher eventPublisher) {
         this.trainerDao = trainerDao;
         this.traineeDao = traineeDao;
         this.trainingTypeDao = trainingTypeDao;
@@ -45,6 +49,7 @@ public class TrainerServiceImpl implements TrainerService {
         this.trainingDao = trainingDao;
         this.trainerMapper = trainerMapper;
         this.trainingMapper = trainingMapper;
+        this.eventPublisher = eventPublisher;
     }
 
     @Override
@@ -68,6 +73,7 @@ public class TrainerServiceImpl implements TrainerService {
         trainer.setSpecialization(specialization);
         final var saved = trainerDao.save(trainer);
         log.info("Created trainer id={} username={}", saved.getId(), username);
+        eventPublisher.publishEvent(new TrainerRegisteredEvent());
         return new AuthDto.RegistrationResponse(username, password);
     }
 

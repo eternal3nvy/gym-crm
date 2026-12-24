@@ -161,7 +161,8 @@ class JpaDaoIntegrationTest {
         final var service = new TraineeServiceImpl(traineeDao, trainerDao, credentialGenerator,
                 org.mockito.Mockito.mock(TraineeMapper.class),
                 org.mockito.Mockito.mock(TrainerMapper.class),
-                org.mockito.Mockito.mock(TrainingMapper.class));
+                org.mockito.Mockito.mock(TrainingMapper.class),
+                event -> { });
         final var trainee = new TraineeDto.RegistrationRequest("New", "Trainee", null, null);
 
         assertThrows(RuntimeException.class, () -> transaction.execute(status -> service.createTrainee(trainee)));

@@ -13,11 +13,13 @@ import com.epam.gym.model.Trainer;
 import com.epam.gym.model.Training;
 import com.epam.gym.model.TrainingType;
 import com.epam.gym.model.User;
+import com.epam.gym.service.event.TrainerRegisteredEvent;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.util.List;
 import java.util.Optional;
@@ -44,6 +46,8 @@ class TrainerServiceImplTest {
     private TrainerMapper trainerMapper;
     @Mock
     private TrainingMapper trainingMapper;
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     private TrainerServiceImpl service;
 
@@ -51,7 +55,7 @@ class TrainerServiceImplTest {
     void setUp() {
         service = new TrainerServiceImpl(trainerDao, traineeDao, trainingTypeDao,
                 new ProfileCredentialGenerator(traineeDao, trainerDao), trainingDao,
-                trainerMapper, trainingMapper);
+                trainerMapper, trainingMapper, eventPublisher);
     }
 
     @Test
@@ -67,6 +71,7 @@ class TrainerServiceImplTest {
         assertEquals("Alex.River1", response.username());
         assertEquals(10, response.password().length());
         verify(trainerDao).save(any(Trainer.class));
+        verify(eventPublisher).publishEvent(new TrainerRegisteredEvent());
     }
 
     @Test
